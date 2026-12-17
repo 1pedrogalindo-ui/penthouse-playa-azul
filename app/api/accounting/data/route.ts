@@ -85,6 +85,13 @@ async function cashWouldBeNegative(db: ReturnType<typeof getSupabaseAdmin>, amou
   return roundMoney(available + (Number(amount) || 0)) < 0;
 }
 
+function cashMovementFields(record: Record<string, unknown>) {
+  const fields = { ...record };
+  // Cash movement direction is stored in the sign of amount.
+  delete fields.type;
+  return fields;
+}
+
 async function authorized() {
   return verifyAccountingSession((await cookies()).get(ACCOUNTING_COOKIE)?.value);
 }
@@ -132,7 +139,7 @@ export async function POST(request: Request) {
   }
   if (table === "cash_movements") {
     const origin = record.origin === "personal" ? "personal" : "cash";
-    recordToInsert = { ...record, origin, cash_balance: null, reimbursement_status: origin === "personal" ? "pending" : "na" };
+    recordToInsert = { ...cashMovementFields(record), origin, cash_balance: null, reimbursement_status: origin === "personal" ? "pending" : "na" };
   }
 
   const { data, error } = await db.from(table).insert(recordToInsert).select().single();
@@ -160,7 +167,8 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "La caja no tiene efectivo suficiente para registrar este egreso." }, { status: 422 });
   }
 
-  const { data, error } = await db.from(table).update(record).eq("id", id).select().single();
+  const recordToUpdate = table === "cash_movements" ? cashMovementFields(record) : record;
+  const { data, error } = await db.from(table).update(recordToUpdate).eq("id", id).select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
   if ((table === "accounting_transactions" || table === "cash_movements") && record.amount != null) {
